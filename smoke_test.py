@@ -1,6 +1,7 @@
 """Check boot and serial I/O against the actual QEMU guest."""
 
 import os
+import re
 import select
 import subprocess
 import sys
@@ -28,7 +29,7 @@ def main(command):
         try:
             expect(guest, b"VibeOS ARM64 kernel booted\r\n> ", transcript)
             cases = (
-                (b"help\r\n", b"help\r\nCommands: help, echo [text]\r\n> "),
+                (b"help\r\n", b"help\r\nCommands: help, echo [text], trap (halts)\r\n> "),
                 (b"echo hello\r", b"echo hello\r\nhello\r\n> "),
                 (b"echo ox\x7fk\n", b"echo ox\b \bk\r\nok\r\n> "),
                 (b"oops\r", b"oops\r\nUnknown command. Type help.\r\n> "),
@@ -39,6 +40,17 @@ def main(command):
                 guest.stdin.write(request)
                 guest.stdin.flush()
                 expect(guest, expected, transcript)
+
+            guest.stdin.write(b"trap\r")
+            guest.stdin.flush()
+            expect(guest, b"Kernel halted.\r\n", transcript)
+            match = re.search(
+                rb"Kernel exception: vector=0x0000000000000200 "
+                rb"ELR_EL1=0x([0-9a-f]{16}) ESR_EL1=0x00000000f2000042\r\n",
+                transcript,
+            )
+            if not match or not int(match[1], 16):
+                raise AssertionError("Expected EL1 synchronous BRK #0x42 and its PC")
         except AssertionError:
             sys.stderr.buffer.write(transcript)
             raise
@@ -49,7 +61,7 @@ def main(command):
                     guest.wait(timeout=2)
                 except subprocess.TimeoutExpired:
                     guest.kill()
-    print("PASS: boot and all six serial-console checks")
+    print("PASS: boot, six console checks, and EL1 breakpoint diagnostics")
 
 
 if __name__ == "__main__":

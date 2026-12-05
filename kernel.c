@@ -49,6 +49,35 @@ static void uart_puts(const char *text)
     }
 }
 
+static void uart_put_hex(uint64_t value)
+{
+    const char digits[] = "0123456789abcdef";
+    uart_puts("0x");
+    for (int shift = 60; shift >= 0; shift -= 4) {
+        uart_putc(digits[(value >> shift) & 0xf]);
+    }
+}
+
+_Noreturn void exception_report(uint64_t vector, uint64_t syndrome, uint64_t pc)
+{
+    uart_init();
+    uart_puts("Kernel exception: vector=");
+    uart_put_hex(vector);
+    uart_puts(" ELR_EL1=");
+    uart_put_hex(pc);
+    // IRQ and FIQ do not update ESR_EL1.
+    unsigned int slot = (vector >> 7) & 3;
+    if (slot == 0 || slot == 3) {
+        uart_puts(" ESR_EL1=");
+        uart_put_hex(syndrome);
+    }
+    uart_puts("\r\nKernel halted.\r\n");
+
+    for (;;) {
+        __asm__ volatile("wfe");
+    }
+}
+
 static void run_command(const char *line)
 {
     const char *arguments = line;
@@ -66,11 +95,14 @@ static void run_command(const char *line)
     }
     if (length == 4 && line[0] == 'h' && line[1] == 'e' &&
         line[2] == 'l' && line[3] == 'p') {
-        uart_puts("Commands: help, echo [text]\r\n");
+        uart_puts("Commands: help, echo [text], trap (halts)\r\n");
     } else if (length == 4 && line[0] == 'e' && line[1] == 'c' &&
                line[2] == 'h' && line[3] == 'o') {
         uart_puts(arguments);
         uart_puts("\r\n");
+    } else if (length == 4 && line[0] == 't' && line[1] == 'r' &&
+               line[2] == 'a' && line[3] == 'p') {
+        __asm__ volatile("brk #0x42");
     } else {
         uart_puts("Unknown command. Type help.\r\n");
     }
