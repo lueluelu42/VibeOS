@@ -12,6 +12,7 @@ SECTIONS
     . = 0x40200000;
     .text : {
         KEEP(*(.text.boot))
+        KEEP(*(.text.vectors))
         *(.text .text.*)
     } :text
     .rodata : { *(.rodata .rodata.*) } :text
@@ -27,5 +28,7 @@ SECTIONS
     .stack (NOLOAD) : ALIGN(16) {
         . += 16K;
         __stack_top = .;
+        . += 4K;
+        __exception_stack_top = .;
     } :data
 }

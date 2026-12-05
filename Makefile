@@ -8,8 +8,8 @@ TARGET := --target=aarch64-none-elf
 CFLAGS := -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding \
           -fno-stack-protector -fno-pic -mgeneral-regs-only
 KERNEL := $(BUILD_DIR)/kernel.elf
-OBJECTS := $(BUILD_DIR)/boot.o $(BUILD_DIR)/kernel.o
-QEMU_FLAGS := -machine virt -cpu cortex-a53 -m 128M \
+OBJECTS := $(BUILD_DIR)/boot.o $(BUILD_DIR)/vectors.o $(BUILD_DIR)/kernel.o
+QEMU_FLAGS := -machine virt,secure=off,virtualization=off -cpu cortex-a53 -m 128M \
               -display none -monitor none -serial stdio
 
 .PHONY: all run test
@@ -18,7 +18,7 @@ all: $(KERNEL)
 $(BUILD_DIR):
 	mkdir -p "$@"
 
-$(BUILD_DIR)/boot.o: boot.S | $(BUILD_DIR)
+$(BUILD_DIR)/%.o: %.S | $(BUILD_DIR)
 	$(CLANG) $(TARGET) -c "$<" -o "$@"
 
 $(BUILD_DIR)/kernel.o: kernel.c | $(BUILD_DIR)
