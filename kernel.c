@@ -35,7 +35,8 @@ static void uart_putc(char byte)
     UART_DR = (uint8_t)byte;
 }
 
-static char uart_getc(void)
+/* Keep the polling entry addressable by the debugger. */
+static __attribute__((noinline)) char uart_getc(void)
 {
     while ((UART_FR & UART_RX_EMPTY) != 0) {
     }
@@ -58,9 +59,8 @@ static void uart_put_hex(uint64_t value)
     }
 }
 
-_Noreturn void exception_report(uint64_t vector, uint64_t syndrome, uint64_t pc)
+static void print_exception(uint64_t vector, uint64_t syndrome, uint64_t pc)
 {
-    uart_init();
     uart_puts("Kernel exception: vector=");
     uart_put_hex(vector);
     uart_puts(" ELR_EL1=");
@@ -71,11 +71,35 @@ _Noreturn void exception_report(uint64_t vector, uint64_t syndrome, uint64_t pc)
         uart_puts(" ESR_EL1=");
         uart_put_hex(syndrome);
     }
-    uart_puts("\r\nKernel halted.\r\n");
+    uart_puts("\r\n");
+}
+
+_Noreturn void exception_report(uint64_t vector, uint64_t syndrome, uint64_t pc)
+{
+    uart_init();
+    print_exception(vector, syndrome, pc);
+    uart_puts("Kernel halted.\r\n");
 
     for (;;) {
         __asm__ volatile("wfe");
     }
+}
+
+extern void trigger_shell_trap(void);
+
+void handle_el1_sync(uint64_t syndrome, uint64_t pc)
+{
+    const uint64_t vector = 0x200;
+    const unsigned int breakpoint_class = 0x3c;
+    unsigned int exception_class = (syndrome >> 26) & 0x3f;
+    unsigned int comment = syndrome & 0xffff;
+    if (exception_class != breakpoint_class || comment != 0x42 ||
+        pc != (uintptr_t)trigger_shell_trap) {
+        exception_report(vector, syndrome, pc);
+    }
+
+    print_exception(vector, syndrome, pc);
+    uart_puts("BRK #0x42 handled.\r\n");
 }
 
 static void run_command(const char *line)
@@ -95,14 +119,14 @@ static void run_command(const char *line)
     }
     if (length == 4 && line[0] == 'h' && line[1] == 'e' &&
         line[2] == 'l' && line[3] == 'p') {
-        uart_puts("Commands: help, echo [text], trap (halts)\r\n");
+        uart_puts("Commands: help, echo [text], trap (demo)\r\n");
     } else if (length == 4 && line[0] == 'e' && line[1] == 'c' &&
                line[2] == 'h' && line[3] == 'o') {
         uart_puts(arguments);
         uart_puts("\r\n");
     } else if (length == 4 && line[0] == 't' && line[1] == 'r' &&
                line[2] == 'a' && line[3] == 'p') {
-        __asm__ volatile("brk #0x42");
+        trigger_shell_trap();
     } else {
         uart_puts("Unknown command. Type help.\r\n");
     }
@@ -116,6 +140,7 @@ void kernel_main(void)
     bool previous_cr = false;
 
     uart_init();
+    __asm__ volatile("debug_uart_ready:" ::: "memory");
     uart_puts("VibeOS ARM64 kernel booted\r\n> ");
 
     for (;;) {

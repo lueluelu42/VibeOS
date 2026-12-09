@@ -29,7 +29,7 @@ def main(command):
         try:
             expect(guest, b"VibeOS ARM64 kernel booted\r\n> ", transcript)
             cases = (
-                (b"help\r\n", b"help\r\nCommands: help, echo [text], trap (halts)\r\n> "),
+                (b"help\r\n", b"help\r\nCommands: help, echo [text], trap (demo)\r\n> "),
                 (b"echo hello\r", b"echo hello\r\nhello\r\n> "),
                 (b"echo ox\x7fk\n", b"echo ox\b \bk\r\nok\r\n> "),
                 (b"oops\r", b"oops\r\nUnknown command. Type help.\r\n> "),
@@ -41,16 +41,22 @@ def main(command):
                 guest.stdin.flush()
                 expect(guest, expected, transcript)
 
-            guest.stdin.write(b"trap\r")
+            for _ in range(2):
+                start = len(transcript)
+                guest.stdin.write(b"trap\r")
+                guest.stdin.flush()
+                expect(guest, b"BRK #0x42 handled.\r\n> ", transcript)
+                match = re.search(
+                    rb"Kernel exception: vector=0x0000000000000200 "
+                    rb"ELR_EL1=0x([0-9a-f]{16}) ESR_EL1=0x00000000f2000042\r\n",
+                    transcript[start:],
+                )
+                if not match or not int(match[1], 16):
+                    raise AssertionError("Expected EL1 synchronous BRK #0x42 and its PC")
+
+            guest.stdin.write(b"echo still running\r")
             guest.stdin.flush()
-            expect(guest, b"Kernel halted.\r\n", transcript)
-            match = re.search(
-                rb"Kernel exception: vector=0x0000000000000200 "
-                rb"ELR_EL1=0x([0-9a-f]{16}) ESR_EL1=0x00000000f2000042\r\n",
-                transcript,
-            )
-            if not match or not int(match[1], 16):
-                raise AssertionError("Expected EL1 synchronous BRK #0x42 and its PC")
+            expect(guest, b"echo still running\r\nstill running\r\n> ", transcript)
         except AssertionError:
             sys.stderr.buffer.write(transcript)
             raise
@@ -61,7 +67,7 @@ def main(command):
                     guest.wait(timeout=2)
                 except subprocess.TimeoutExpired:
                     guest.kill()
-    print("PASS: boot, six console checks, and EL1 breakpoint diagnostics")
+    print("PASS: boot, serial console, and repeatable EL1 breakpoint recovery")
 
 
 if __name__ == "__main__":
